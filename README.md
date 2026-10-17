@@ -46,3 +46,9 @@ Carga el catálogo de ejemplo; no crea cuentas.
 - `model`: define las entidades y sus mapeos Jakarta Persistence.
 
 Flyway gestiona las migraciones del esquema; Hibernate valida el mapeo de las entidades.
+
+## Administración global
+
+El login administrativo usa `/api/admin/auth/{csrf,login,refresh,logout,me}` y tablas `admin_account`/`admin_session` independientes. No existe registro público ni creación automática de administradores. Las cuentas se insertan explícitamente con correo normalizado y contraseña BCrypt.
+
+`GET /api/admin/hotels` y `GET /api/admin/hotels/{id}` requieren una sesión administrativa y consultan solo hoteles publicados. Las sesiones de dueños y administradores no son intercambiables. La migración Flyway crea las tablas sin insertar credenciales.

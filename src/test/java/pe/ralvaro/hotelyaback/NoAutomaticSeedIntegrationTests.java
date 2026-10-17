@@ -28,6 +28,8 @@ class NoAutomaticSeedIntegrationTests {
     @Test
     void localStartupDoesNotCreateExampleDataEvenWithLegacySettings() {
         assertFalse(context.containsBean("bootstrapOwner"));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotelya_test.admin_account", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotelya_test.admin_session", Integer.class));
         assertFalse(context.containsBean("seedLocalCatalog"));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotelya_test.hotel", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM hotelya_test.owner_account", Integer.class));

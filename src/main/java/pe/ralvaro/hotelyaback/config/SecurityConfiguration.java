@@ -41,6 +41,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
+    @org.springframework.context.annotation.Primary
     AuthenticationManager authenticationManager(OwnerUserDetailsService users, PasswordEncoder passwords) {
         var provider = new DaoAuthenticationProvider(users);
         provider.setPasswordEncoder(passwords);
@@ -59,6 +60,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
+    @org.springframework.context.annotation.Primary
     JwtDecoder jwtDecoder(@Value("${owner.jwt.secret}") String secret, SessionJwtValidator sessionValidator) {
         var decoder = NimbusJwtDecoder.withSecretKey(key(secret)).macAlgorithm(MacAlgorithm.HS256).build();
         OAuth2TokenValidator<Jwt> audience = jwt -> jwt.getAudience().contains("hotelya-owner") ? OAuth2TokenValidatorResult.success() : invalid();
