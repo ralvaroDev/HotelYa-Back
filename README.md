@@ -30,13 +30,21 @@ Una vez iniciado el backend local, ejecutar:
 
 Carga el catálogo de ejemplo; no crea cuentas.
 
-## Pruebas del panel
+## Validación y errores
+
+Los DTO de entrada usan Jakarta Bean Validation y `@Valid`, incluida la validación de listas anidadas. El registro exige al menos ocho caracteres y como máximo 72 bytes UTF-8; el login valida las credenciales sin aplicar el mínimo del registro.
+
+`@RestControllerAdvice` devuelve `{ message, fields }`, con rutas de controles como `rates.0.amount` o `stayCards.0.title`. Los errores no previstos devuelven HTTP 500 con un mensaje genérico; los detalles técnicos quedan en el registro del servidor. Las reglas que dependen de propiedad, publicación o datos persistidos permanecen en servicios.
+
+## Pruebas
 
 ```bash
 ./gradlew test    # Ejecuta las pruebas unitarias y genera el reporte de cobertura.
 ./gradlew check   # Ejecuta las pruebas unitarias y verifica los mínimos de cobertura.
 ./gradlew build   # Compila, empaqueta y ejecuta las verificaciones.
 ```
+
+Con PostgreSQL local activo, ejecutar `./scripts/test-integration.sh` para los contratos HTTP, JWT, validaciones y persistencia en el esquema aislado `hotelya_test`. No ejecutarlo simultáneamente con las pruebas de navegador del dueño. Los datos de uso normal pertenecen a `hotelya`.
 
 ## Capas de persistencia
 

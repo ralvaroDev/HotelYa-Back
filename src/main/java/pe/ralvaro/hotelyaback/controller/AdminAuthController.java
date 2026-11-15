@@ -1,5 +1,7 @@
 package pe.ralvaro.hotelyaback.controller;
 
+import jakarta.validation.Valid;
+
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.time.Duration;
@@ -39,7 +41,7 @@ public class AdminAuthController {
     }
 
     @PostMapping("/login")
-    public AuthResponse login(@RequestBody AuthCredentialsRequest body, HttpServletResponse response) {
+    public AuthResponse login(@Valid @RequestBody AuthCredentialsRequest body, HttpServletResponse response) {
         return send(auth.login(new AuthCredentials(body.email(), body.password())), response);
     }
 

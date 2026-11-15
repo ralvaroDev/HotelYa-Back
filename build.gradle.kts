@@ -21,6 +21,7 @@ repositories {
 
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("com.twelvemonkeys.imageio:imageio-webp:3.15.0")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")

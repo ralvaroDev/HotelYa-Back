@@ -310,4 +310,24 @@ class OwnerPanelIntegrationTests {
         mvc.perform(post("/api/owner/hotel/room-types").header("Authorization", "Bearer " + s.token()).contentType("application/json").content(room(null, 1).replace("\"amount\":25", "\"amount\":-1"))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields['rates.0.amount']").exists());
         mvc.perform(post("/api/owner/hotel").header("Authorization", "Bearer " + s.token()).contentType("application/json").content(hotel)).andExpect(status().isConflict());
     }
+    @Test
+    void beanValidationReportsNestedPathsAndRegistrationByteLimits() throws Exception {
+        var s = register("validation@example.com");
+        hotel(s);
+        mvc.perform(post("/api/owner/hotel/room-types")
+                .header("Authorization", "Bearer " + s.token()).contentType("application/json")
+                .content("""
+                        {"name":"Suite","description":"Descripción","displayOrder":0,"totalUnits":3,"availableUnits":1,
+                         "rates":[{"mode":"HOUR","amount":0.001}]}
+                        """))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields['rates.0.amount']").exists());
+        mvc.perform(put("/api/owner/hotel/stay-cards")
+                .header("Authorization", "Bearer " + s.token()).contentType("application/json")
+                .content("[{\"title\":\"\",\"description\":\"Descripción\"}]"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields['stayCards.0.title']").exists());
+        mvc.perform(post("/api/auth/register").with(csrf()).contentType("application/json")
+                .content("{\"email\":\"bytes@example.com\",\"password\":\"" + "é".repeat(37) + "\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.password").exists());
+    }
+
 }

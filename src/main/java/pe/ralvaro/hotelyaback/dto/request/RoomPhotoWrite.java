@@ -1,4 +1,6 @@
 package pe.ralvaro.hotelyaback.dto.request;
 
-public record RoomPhotoWrite(String path) {
+import jakarta.validation.constraints.*;
+
+public record RoomPhotoWrite(@NotBlank(message = "Este campo es obligatorio.") String path) {
 }

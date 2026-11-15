@@ -1,5 +1,10 @@
 package pe.ralvaro.hotelyaback.controller;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import pe.ralvaro.hotelyaback.dto.request.StayCardWrite;
+
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -33,12 +38,12 @@ public class OwnerHotelController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public OwnerHotelResponse create(@AuthenticationPrincipal Jwt jwt, @RequestBody HotelWrite request) {
+    public OwnerHotelResponse create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody HotelWrite request) {
         return service.create(owner(jwt), request);
     }
 
     @PutMapping
-    public OwnerHotelResponse update(@AuthenticationPrincipal Jwt jwt, @RequestBody HotelWrite request) {
+    public OwnerHotelResponse update(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody HotelWrite request) {
         return service.update(owner(jwt), request);
     }
 
@@ -49,12 +54,12 @@ public class OwnerHotelController {
 
     @PostMapping("/room-types")
     @ResponseStatus(HttpStatus.CREATED)
-    public OwnerHotelResponse add(@AuthenticationPrincipal Jwt jwt, @RequestBody RoomWrite request) {
+    public OwnerHotelResponse add(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody RoomWrite request) {
         return service.saveRoom(owner(jwt), null, request);
     }
 
     @PutMapping("/room-types/{id}")
-    public OwnerHotelResponse updateRoom(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id, @RequestBody RoomWrite request) {
+    public OwnerHotelResponse updateRoom(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id, @Valid @RequestBody RoomWrite request) {
         return service.saveRoom(owner(jwt), id, request);
     }
 
@@ -64,7 +69,7 @@ public class OwnerHotelController {
     }
 
     @PutMapping("/stay-cards")
-    public OwnerHotelResponse cards(@AuthenticationPrincipal Jwt jwt, @RequestBody List<StayCardInfo> request) {
-        return service.cards(owner(jwt), request);
+    public OwnerHotelResponse cards(@AuthenticationPrincipal Jwt jwt, @RequestBody @NotNull @Size(max = 20) @Valid List<@NotNull @Valid StayCardWrite> request) {
+        return service.cards(owner(jwt), request.stream().map(card -> new StayCardInfo(card.title(), card.description())).toList());
     }
 }

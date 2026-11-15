@@ -256,7 +256,7 @@ class OwnerHotelServiceTests {
         when(media.findById(file.id)).thenReturn(Optional.of(file));
         var request = new RoomWrite("Suite", "Descripción", 0, 3, 1, scope,
                 List.of(new RoomPhotoWrite("/api/media/" + file.id)),
-                List.of(new Detail(DetailKind.FEATURE, " WiFi ")), List.of());
+                List.of(new RoomDetailWrite(DetailKind.FEATURE, " WiFi ")), List.of());
         service.saveRoom(42L, null, request);
         var saved = ArgumentCaptor.forClass(RoomPhoto.class);
         verify(photos).save(saved.capture());

@@ -1,5 +1,9 @@
 package pe.ralvaro.hotelyaback.controller;
 
+import jakarta.validation.Valid;
+import org.springframework.validation.annotation.Validated;
+import pe.ralvaro.hotelyaback.validation.Registration;
+
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.time.Duration;
@@ -39,13 +43,13 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public AuthResponse register(@RequestBody AuthCredentialsRequest body, HttpServletResponse response) {
+    public AuthResponse register(@Validated(Registration.class) @RequestBody AuthCredentialsRequest body, HttpServletResponse response) {
         response.setStatus(201);
         return send(auth.register(new AuthCredentials(body.email(), body.password())), response);
     }
 
     @PostMapping("/login")
-    public AuthResponse login(@RequestBody AuthCredentialsRequest body, HttpServletResponse response) {
+    public AuthResponse login(@Valid @RequestBody AuthCredentialsRequest body, HttpServletResponse response) {
         return send(auth.login(new AuthCredentials(body.email(), body.password())), response);
     }
 
