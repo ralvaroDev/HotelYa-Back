@@ -4,6 +4,8 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -73,10 +75,13 @@ public class SecurityConfiguration {
         var csrf = new CookieCsrfTokenRepository();
         csrf.setCookiePath("/api/auth");
         csrf.setCookieCustomizer(cookie -> cookie.httpOnly(true).secure(secure).sameSite(secure ? "None" : "Lax"));
+        var reviewWrite = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/hotels/{hotelId}/reviews");
         return http.cors(c -> c.configurationSource(source)).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers("/api/owner/**"))
+                .csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers("/api/owner/**").ignoringRequestMatchers(reviewWrite))
                 .authorizeHttpRequests(a -> a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll().requestMatchers("/api/owner/**", "/api/auth/me").authenticated()
-                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/hotels/**", "/api/media/**", "/api/auth/csrf").permitAll()
+                        .requestMatchers(reviewWrite).authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/hotels/{hotelId}/reviews/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/hotels/**", "/api/media/**", "/api/auth/csrf").permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> {
