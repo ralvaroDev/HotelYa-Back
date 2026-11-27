@@ -187,6 +187,49 @@ class OwnerPanelIntegrationTests {
     }
 
     @Test
+    void rateDiscountsValidateBoundsPersistAndClearWithoutChangingTheBaseRate() throws Exception {
+        var owner = register("offers@example.com");
+        hotel(owner);
+        var token = "Bearer " + owner.token();
+        var baseRoom = room(null, 2).strip();
+        var saveUrl = "/api/owner/hotel/room-types";
+        var result = mvc.perform(post(saveUrl).header("Authorization", token).contentType("application/json")
+                        .content(withDiscounts(baseRoom, "{\"HOUR\":5}")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.detail.roomTypes[0].rates[0].amount").value(25))
+                .andExpect(jsonPath("$.detail.roomTypes[0].rates[0].effectiveAmount").value(23.75)).andReturn();
+        Number hotelId = JsonPath.read(result.getResponse().getContentAsString(), "$.detail.id");
+        Number roomId = JsonPath.read(result.getResponse().getContentAsString(), "$.detail.roomTypes[0].id");
+        var url = saveUrl + "/" + roomId;
+        var update = baseRoom.replaceFirst(",\\s*\"photoScope\":\"[^\"]+\"", "");
+
+        for (String rejected : List.of("4", "96", "5.5", "null")) {
+            mvc.perform(put(url).header("Authorization", token).contentType("application/json")
+                            .content(withDiscounts(update, "{\"HOUR\":" + rejected + "}")))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields['rates.0.discountPercent']").exists());
+        }
+        mvc.perform(put(url).header("Authorization", token).contentType("application/json")
+                        .content(withDiscounts(update, "{\"NIGHT\":30}")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(url).header("Authorization", token).contentType("application/json").content(update))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.detail.roomTypes[0].rates[0].discountPercent").value(5));
+        mvc.perform(put(url).header("Authorization", token).contentType("application/json")
+                        .content(withDiscounts(update, "{\"HOUR\":95}")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.detail.roomTypes[0].rates[0].effectiveAmount").value(1.25));
+
+        jdbc.update("update hotelya_test.hotel set published = true where id = ?", hotelId);
+        mvc.perform(get("/api/hotels/" + hotelId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomTypes[0].rates[0].discountPercent").value(95));
+        mvc.perform(put(url).header("Authorization", token).contentType("application/json")
+                        .content(withDiscounts(update, "{}")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.detail.roomTypes[0].rates[0].discountPercent").isEmpty())
+                .andExpect(jsonPath("$.detail.roomTypes[0].rates[0].effectiveAmount").value(25));
+    }
+
+    private static String withDiscounts(String room, String discounts) {
+        return room.substring(0, room.length() - 1) + ",\"rateDiscounts\":" + discounts + "}";
+    }
+
+    @Test
     void csrfAndUnauthorizedAccessAreRejected() throws Exception {
         mvc.perform(post("/api/auth/register").contentType("application/json").content("{}")).andExpect(status().isForbidden());
         mvc.perform(get("/api/owner/hotel")).andExpect(status().isUnauthorized());

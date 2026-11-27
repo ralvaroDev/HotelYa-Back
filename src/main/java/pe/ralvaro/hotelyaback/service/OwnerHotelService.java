@@ -7,6 +7,7 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pe.ralvaro.hotelyaback.dto.request.HotelWrite;
+import pe.ralvaro.hotelyaback.dto.request.RoomRateWrite;
 import pe.ralvaro.hotelyaback.dto.request.RoomWrite;
 import pe.ralvaro.hotelyaback.dto.response.OwnerHotelResponse;
 import pe.ralvaro.hotelyaback.exception.ApiFailure;
@@ -154,6 +155,9 @@ public class OwnerHotelService {
             if (!combinations.add(rate.mode()))
                 throw ApiFailure.field(key + ".mode", "Solo se permite una tarifa por modalidad.");
         }
+        Map<RateMode, Rate> existingRates = new EnumMap<>(RateMode.class);
+        type.getRates().forEach(rate -> existingRates.putIfAbsent(rate.getMode(), rate));
+        var discounts = rateDiscounts(r.rateDiscounts(), rates);
         type.update(text(r.name(), "name", 200, true), text(r.description(), "description", 10000, true), r.displayOrder(), r.totalUnits(), r.availableUnits());
         if (id == null) rooms.save(type);
         for (var p : new ArrayList<>(type.getPhotos())) roomPhotos.delete(p);
@@ -175,13 +179,36 @@ public class OwnerHotelService {
             type.getDetails().add(entity);
         }
         for (var rate : rates) {
-            var entity = new Rate(type, rate.mode(), rate.amount(), "PEN", rate.packageHours(), null, false);
+            var previous = existingRates.get(rate.mode());
+            var discount = discounts == null
+                    ? previous == null ? null : previous.getDiscountPercent()
+                    : discounts.get(rate.mode());
+            var extraHour = previous != null && Objects.equals(previous.getPackageHours(), rate.packageHours())
+                    ? previous.getAdditionalHourAmount() : null;
+            var entity = new Rate(type, rate.mode(), rate.amount(), "PEN", rate.packageHours(), extraHour, false, discount);
             roomRates.save(entity);
             type.getRates().add(entity);
         }
         hotels.flush();
         if (protectPublication) validatePublication(h);
         return read(owner);
+    }
+
+    private static Map<RateMode, Integer> rateDiscounts(Map<RateMode, BigDecimal> input, List<RoomRateWrite> rates) {
+        if (input == null) return null;
+        Map<RateMode, Integer> discounts = new EnumMap<>(RateMode.class);
+        for (int i = 0; i < rates.size(); i++) {
+            var mode = rates.get(i).mode();
+            if (!input.containsKey(mode)) continue;
+            var percent = input.get(mode);
+            if (percent == null || percent.compareTo(BigDecimal.valueOf(5)) < 0
+                    || percent.compareTo(BigDecimal.valueOf(95)) > 0 || percent.stripTrailingZeros().scale() > 0)
+                throw ApiFailure.field("rates." + i + ".discountPercent", "Introduce un porcentaje entero entre 5 y 95.");
+            discounts.put(mode, percent.intValueExact());
+        }
+        if (discounts.size() != input.size())
+            throw ApiFailure.field("rateDiscounts", "Configura ofertas solo para tarifas activas.");
+        return discounts;
     }
 
     public OwnerHotelResponse deleteRoom(Long owner, Long id) {

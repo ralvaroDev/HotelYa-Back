@@ -50,7 +50,8 @@ public class CatalogService {
                         r.getPhotos().stream().map(p -> new Photo(p.getPath(), p.getAltText())).toList(),
                         r.getDetails().stream().map(d -> new Detail(d.getKind(), d.getText())).toList(),
                         r.getRates().stream().map(t -> new RateInfo(t.getMode(), t.getAmount(), t.getCurrency(),
-                                t.getPackageHours(), t.getAdditionalHourAmount(), t.getSimulated())).toList(), r.getTotalUnits(), r.getAvailableUnits())).toList();
+                                t.getPackageHours(), t.getAdditionalHourAmount(), t.getSimulated(),
+                                t.getDiscountPercent(), t.getEffectiveAmount())).toList(), r.getTotalUnits(), r.getAvailableUnits())).toList();
         return new HotelDetail(h.getId(), h.getCode(), h.getName(), h.getDescription(), h.getAddress(), h.getLocation(),
                 h.getPhone(), h.getLogoPath(), h.getFacadePath(), h.getVideoPath(), h.getLatitude(),
                 h.getLongitude(), h.getOpeningHours(), h.getCheckInOutConditions(),
