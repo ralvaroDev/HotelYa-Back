@@ -16,6 +16,9 @@ import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import javax.imageio.ImageIO;
@@ -91,6 +94,96 @@ class OwnerPanelIntegrationTests {
             Files.deleteIfExists(Path.of(System.getProperty("java.io.tmpdir"), "hotelya-owner-test-uploads", id));
         for (String table : List.of("stay_card", "media_file", "rate", "room_detail", "room_photo", "room_type", "hotel", "owner_session", "owner_account"))
             jdbc.update("delete from hotelya_test." + table);
+    }
+
+    @Test
+    void publishedHotelReviewsArePublicPaginatedAndUniquePerAccount() throws Exception {
+        var session = register("reviewer@example.com");
+        var token = "Bearer " + session.token();
+        var hotelId = reviewHotel("opiniones", true);
+        var draftId = reviewHotel("borrador-opiniones", false);
+        var roomId = reviewRoom(hotelId);
+        var foreignRoomId = reviewRoom(draftId);
+        var url = "/api/hotels/" + hotelId + "/reviews";
+        var draftUrl = "/api/hotels/" + draftId + "/reviews";
+        var payload = reviewPayload(roomId);
+
+        mvc.perform(get(url)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get(url + "/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get(url + "/me").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.reviewed").value(false));
+        mvc.perform(post(url).contentType("application/json").content(payload))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(url).header("Authorization", token).contentType("application/json").content(reviewPayload(foreignRoomId)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.roomTypeId").exists());
+        mvc.perform(get(draftUrl)).andExpect(status().isNotFound());
+        mvc.perform(post(draftUrl).header("Authorization", token).contentType("application/json").content(reviewPayload(foreignRoomId)))
+                .andExpect(status().isNotFound());
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CyclicBarrier(2);
+            java.util.concurrent.Callable<Integer> publish = () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return mvc.perform(post(url).header("Authorization", token).contentType("application/json").content(payload))
+                        .andReturn().getResponse().getStatus();
+            };
+            var first = pool.submit(publish);
+            var second = pool.submit(publish);
+            assertEquals(Set.of(201, 409), Set.copyOf(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS))));
+        }
+        mvc.perform(get(url + "/me").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reviewed").value(true));
+
+        jdbc.update("delete from hotelya_test.room_type where id = ?", roomId);
+        for (int i = 1; i <= 6; i++) {
+            var userId = jdbc.queryForObject("""
+                    insert into hotelya_test.owner_account (email, password_hash, created_at)
+                    values (?, 'unused-for-fixture', now()) returning id
+                    """, Long.class, "review-" + i + "@example.com");
+            jdbc.update("""
+                    insert into hotelya_test.hotel_review (hotel_id, owner_id, room_type_name, comment, created_at)
+                    values (?, ?, 'Temática', ?, '2000-01-01 00:00:00+00')
+                    """, hotelId, userId, "Opinión " + i);
+        }
+        var first = mvc.perform(get(url)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].roomTypeName").value("Matrimonial"))
+                .andExpect(jsonPath("$.items[0].comment").value("Muy cómoda."))
+                .andExpect(jsonPath("$.items[0].ownerId").doesNotExist())
+                .andExpect(jsonPath("$.items[1].comment").value("Opinión 6"))
+                .andExpect(jsonPath("$.items[2].comment").value("Opinión 5")).andReturn();
+        String cursor = JsonPath.read(first.getResponse().getContentAsString(), "$.nextCursor");
+        var second = mvc.perform(get(url).param("before", cursor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].comment").value("Opinión 4"))
+                .andExpect(jsonPath("$.items[2].comment").value("Opinión 2")).andReturn();
+        String next = JsonPath.read(second.getResponse().getContentAsString(), "$.nextCursor");
+        mvc.perform(get(url).param("before", next)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].comment").value("Opinión 1"))
+                .andExpect(jsonPath("$.nextCursor").isEmpty());
+        mvc.perform(get(url).param("before", "inválido")).andExpect(status().isBadRequest());
+    }
+
+    private Long reviewHotel(String code, boolean published) {
+        return jdbc.queryForObject("""
+                insert into hotelya_test.hotel (code, name, description, address, location, published)
+                values (?, 'Hotel', 'Descripción', 'Dirección', 'Lima', ?) returning id
+                """, Long.class, code, published);
+    }
+
+    private Long reviewRoom(Long hotelId) {
+        return jdbc.queryForObject("""
+                insert into hotelya_test.room_type (hotel_id, code, name, description, display_order)
+                values (?, 'matrimonial', 'Matrimonial', 'Descripción', 0) returning id
+                """, Long.class, hotelId);
+    }
+
+    private String reviewPayload(Long roomId) {
+        return """
+                {"roomTypeId": %d, "comment": "  Muy cómoda.  "}
+                """.formatted(roomId);
     }
 
     @Test
