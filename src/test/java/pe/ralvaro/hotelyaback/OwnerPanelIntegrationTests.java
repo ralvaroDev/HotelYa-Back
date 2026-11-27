@@ -12,9 +12,11 @@ import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import jakarta.servlet.http.Cookie;
 import com.jayway.jsonpath.JsonPath;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.nio.file.*;
 import java.util.*;
@@ -22,6 +24,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import javax.imageio.ImageIO;
 
@@ -65,6 +68,89 @@ class OwnerPanelIntegrationTests {
 
     private void hotel(Session s) throws Exception {
         mvc.perform(post("/api/owner/hotel").header("Authorization", "Bearer " + s.token()).contentType("application/json").content(hotel)).andExpect(status().isCreated());
+    }
+
+    @Test
+    void ownerReportsUsePeruArrivalDatesAndExportEveryReservationInTheRange() throws Exception {
+        var owner = register("report-owner@example.com");
+        var other = register("other-report-owner@example.com");
+        var guest = register("report-guest@example.com");
+        hotel(owner);
+        hotel(other);
+        var ownerHotelId = jdbc.queryForObject("select id from hotelya_test.hotel where owner_id = ?", Long.class,
+                Long.valueOf(decoder.decode(owner.token()).getSubject()));
+        var otherHotelId = jdbc.queryForObject("select id from hotelya_test.hotel where owner_id = ?", Long.class,
+                Long.valueOf(decoder.decode(other.token()).getSubject()));
+        var guestId = Long.valueOf(decoder.decode(guest.token()).getSubject());
+        var roomId = jdbc.queryForObject("""
+                insert into hotelya_test.room_type (hotel_id, code, name, description, display_order)
+                values (?, 'matrimonial', 'Matrimonial', 'Descripción', 0) returning id
+                """, Long.class, ownerHotelId);
+        for (int row = 0; row < 21; row++)
+            reportReservation(guestId, ownerHotelId, roomId, "Nombre anterior", "HOUR", "2026-11-02T05:00:00Z", 1);
+        reportReservation(guestId, ownerHotelId, -1L, "Temática retirada", "NIGHT", "2026-11-04T04:00:00Z", 13);
+        reportReservation(guestId, ownerHotelId, roomId, "Nombre anterior", "PACKAGE", "2026-11-02T04:00:00Z", 3);
+        reportReservation(guestId, ownerHotelId, roomId, "Nombre anterior", "HOUR", "2026-11-04T05:00:00Z", 1);
+        reportReservation(guestId, otherHotelId, -2L, "Otro hotel", "HOUR", "2026-11-02T05:00:00Z", 1);
+
+        String path = "/api/owner/hotel/reservations/";
+        String range = "?from=2026-11-02&to=2026-11-03";
+        mvc.perform(get(path + "report" + range))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(path + "export.xlsx" + range).header("Authorization", "Bearer " + guest.token()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path + "report?from=2026-11-03&to=2026-11-02").header("Authorization", "Bearer " + owner.token()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path + "report" + range).header("Authorization", "Bearer " + other.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.byRoom[0].name").value("Otro hotel"));
+        mvc.perform(get(path + "report" + range).header("Authorization", "Bearer " + owner.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(22))
+                .andExpect(jsonPath("$.byDate[0].date").value("2026-11-02"))
+                .andExpect(jsonPath("$.byDate[0].count").value(21))
+                .andExpect(jsonPath("$.byDate[1].date").value("2026-11-03"))
+                .andExpect(jsonPath("$.byHour[0].hour").value(0))
+                .andExpect(jsonPath("$.byHour[1].hour").value(23))
+                .andExpect(jsonPath("$.byWeekday[0].weekday").value(1))
+                .andExpect(jsonPath("$.byWeekday[1].weekday").value(2))
+                .andExpect(jsonPath("$.byRoom[0].name").value("Matrimonial"))
+                .andExpect(jsonPath("$.byRoom[1].name").value("Temática retirada"))
+                .andExpect(jsonPath("$.byMode[1].mode").value("NIGHT"))
+                .andExpect(jsonPath("$.byMode[1].count").value(1));
+
+        var response = mvc.perform(get(path + "export.xlsx" + range).header("Authorization", "Bearer " + owner.token()))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"reservas-2026-11-02-2026-11-03.xlsx\""))
+                .andReturn().getResponse();
+        try (var excel = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            assertEquals(1, excel.getNumberOfSheets());
+            var sheet = excel.getSheet("Reservas");
+            assertEquals(22, sheet.getLastRowNum());
+            assertEquals("A1:M23", sheet.getCTWorksheet().getAutoFilter().getRef());
+            assertEquals(LocalDate.of(2026, 11, 2), sheet.getRow(1).getCell(0).getLocalDateTimeCellValue().toLocalDate());
+            assertEquals("Nombre anterior", sheet.getRow(1).getCell(4).getStringCellValue());
+            assertEquals(25.50, sheet.getRow(1).getCell(7).getNumericCellValue());
+            assertEquals("report-guest@example.com", sheet.getRow(1).getCell(10).getStringCellValue());
+            assertEquals(LocalDate.of(2026, 11, 3), sheet.getRow(22).getCell(0).getLocalDateTimeCellValue().toLocalDate());
+            assertEquals(LocalDate.of(2026, 11, 4), sheet.getRow(22).getCell(2).getLocalDateTimeCellValue().toLocalDate());
+            assertEquals("Por noche", sheet.getRow(22).getCell(5).getStringCellValue());
+        }
+        var empty = mvc.perform(get(path + "export.xlsx?from=2026-11-01&to=2026-11-01")
+                        .header("Authorization", "Bearer " + other.token()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        try (var excel = new XSSFWorkbook(new ByteArrayInputStream(empty.getContentAsByteArray()))) {
+            assertEquals(0, excel.getSheetAt(0).getLastRowNum());
+        }
+    }
+
+    private void reportReservation(Long guest, Long hotel, Long room, String roomName, String mode, String start, int hours) {
+        var arrival = OffsetDateTime.parse(start);
+        jdbc.update("""
+                insert into hotelya_test.reservation (code, request_id, account_id, hotel_id, room_type_id, hotel_name,
+                    room_name, guest_email, mode, quantity, starts_at, ends_at, currency, total, created_at)
+                values (?, ?, ?, ?, ?, 'Hotel de prueba', ?, 'report-guest@example.com', ?, 1, ?, ?, 'PEN', 25.50, ?)
+                """, UUID.randomUUID(), UUID.randomUUID(), guest, hotel, room, roomName, mode, arrival,
+                arrival.plusHours(hours), arrival.minusDays(1));
     }
 
     private final Map<String, String> photoScopes = new HashMap<>();
