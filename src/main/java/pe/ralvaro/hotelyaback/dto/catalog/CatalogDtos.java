@@ -36,6 +36,7 @@ public final class CatalogDtos {
     }
 
     public record RateInfo(RateMode mode, BigDecimal amount, String currency, Integer packageHours,
-                           BigDecimal additionalHourAmount, boolean simulated) {
+                           BigDecimal additionalHourAmount, boolean simulated,
+                           Integer discountPercent, BigDecimal effectiveAmount) {
     }
 }

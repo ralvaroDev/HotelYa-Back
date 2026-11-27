@@ -3,6 +3,7 @@ package pe.ralvaro.hotelyaback.model;
 import jakarta.persistence.*;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 @Entity
 @Table(name = "rate")
@@ -24,6 +25,8 @@ public class Rate {
     private Integer packageHours;
     @Column(name = "additional_hour_amount", precision = 12, scale = 2)
     private BigDecimal additionalHourAmount;
+    @Column(name = "discount_percent")
+    private Integer discountPercent;
     @Column(name = "simulated", nullable = false)
     private boolean simulated;
 
@@ -31,6 +34,12 @@ public class Rate {
     }
 
     public Rate(RoomType roomType, RateMode mode, BigDecimal amount, String currency, Integer packageHours, BigDecimal additionalHourAmount, boolean simulated) {
+        this(roomType, mode, amount, currency, packageHours, additionalHourAmount, simulated, null);
+    }
+
+    public Rate(RoomType roomType, RateMode mode, BigDecimal amount, String currency, Integer packageHours,
+                BigDecimal additionalHourAmount, boolean simulated, Integer discountPercent) {
+        this.discountPercent = discountPercent;
         this.roomType = roomType;
         this.mode = mode;
         this.amount = amount;
@@ -54,6 +63,16 @@ public class Rate {
 
     public BigDecimal getAmount() {
         return amount;
+    }
+
+    public Integer getDiscountPercent() {
+        return discountPercent;
+    }
+
+    public BigDecimal getEffectiveAmount() {
+        if (discountPercent == null) return amount;
+        return amount.multiply(BigDecimal.valueOf(100 - discountPercent, 2))
+                .setScale(2, RoundingMode.HALF_UP).max(new BigDecimal("0.01"));
     }
 
     public String getCurrency() {
