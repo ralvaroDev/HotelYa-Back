@@ -17,6 +17,12 @@ public interface HotelRepository extends JpaRepository<Hotel, Long> {
     @Query("select h from Hotel h where h.ownerId = :ownerId")
     Optional<Hotel> findByOwnerIdForUpdate(@Param("ownerId") Long ownerId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select h from Hotel h where h.id = :id")
+    Optional<Hotel> findByIdForUpdate(@Param("id") Long id);
+
+    boolean existsByOwnerId(Long ownerId);
+
     boolean existsByIdAndPublishedTrue(Long id);
 
     Optional<Hotel> findByCode(String code);

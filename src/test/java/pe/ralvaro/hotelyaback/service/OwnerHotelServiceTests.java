@@ -31,7 +31,7 @@ class OwnerHotelServiceTests {
     private final RoomDetailRepository details = mock(RoomDetailRepository.class);
     private final RateRepository rates = mock(RateRepository.class);
     private final MediaFileRepository media = mock(MediaFileRepository.class);
-    private final OwnerHotelService service = new OwnerHotelService(hotels, rooms, catalog, cards, photos, details, rates, media);
+    private final OwnerHotelService service = new OwnerHotelService(hotels, rooms, catalog, cards, photos, details, rates, media, mock(ReservationRepository.class));
     private Hotel hotel;
 
     @BeforeEach

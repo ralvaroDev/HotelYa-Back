@@ -14,6 +14,8 @@ import jakarta.servlet.http.Cookie;
 import com.jayway.jsonpath.JsonPath;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CyclicBarrier;
@@ -92,8 +94,118 @@ class OwnerPanelIntegrationTests {
     void cleanIsolatedSchema() throws Exception {
         for (String id : jdbc.queryForList("select id::text from hotelya_test.media_file", String.class))
             Files.deleteIfExists(Path.of(System.getProperty("java.io.tmpdir"), "hotelya-owner-test-uploads", id));
-        for (String table : List.of("stay_card", "media_file", "rate", "room_detail", "room_photo", "room_type", "hotel", "owner_session", "owner_account"))
+        for (String table : List.of("reservation", "hotel_review", "stay_card", "media_file", "rate", "room_detail", "room_photo", "room_type", "hotel", "owner_session", "owner_account"))
             jdbc.update("delete from hotelya_test." + table);
+    }
+
+    @Test
+    void webReservationsShareCapacityAcrossRatesAndHavePrivateReceipts() throws Exception {
+        var owner = register("hotel-owner@example.com");
+        var guest = register("guest@example.com");
+        var other = register("other-owner@example.com");
+        hotel(owner);
+        hotel(other);
+        var hotelId = jdbc.queryForObject("select h.id from hotelya_test.hotel h join hotelya_test.owner_account a"
+                + " on a.id = h.owner_id where a.email = 'hotel-owner@example.com'", Long.class);
+        jdbc.update("""
+                update hotelya_test.hotel set published = true, opening_time = '20:00', closing_time = '03:00',
+                    night_check_in = '22:00', night_check_out = '11:00' where id = ?
+                """, hotelId);
+        var roomId = jdbc.queryForObject("""
+                insert into hotelya_test.room_type (hotel_id, code, name, description, display_order, total_units, available_units)
+                values (?, 'matrimonial', 'Matrimonial', 'Descripción', 0, 5, 0) returning id
+                """, Long.class, hotelId);
+        jdbc.update("""
+                insert into hotelya_test.rate (room_type_id, mode, amount, currency, simulated, package_hours, additional_hour_amount, discount_percent)
+                values (?, 'HOUR', 25, 'PEN', false, null, null, 20), (?, 'PACKAGE', 60, 'PEN', false, 3, 20, null),
+                       (?, 'NIGHT', 80, 'PEN', false, null, null, null)
+                """, roomId, roomId, roomId);
+
+        var zone = ZoneId.of("America/Lima");
+        var day = LocalDate.now(zone).plusDays(1);
+        var start = day.atTime(22, 0).atZone(zone).toInstant();
+        var end = day.plusDays(1).atTime(1, 0).atZone(zone).toInstant();
+        var availability = "/api/hotels/" + hotelId + "/room-types/" + roomId + "/availability";
+        mvc.perform(get(availability).param("mode", "PACKAGE").param("quantity", "1").param("date", day.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.slots.length()").value(5))
+                .andExpect(jsonPath("$.slots[3].startsAt").value(start.toString()))
+                .andExpect(jsonPath("$.slots[3].endsAt").value(end.toString()));
+
+        var payload = reservationPayload(hotelId, roomId, "PACKAGE", 1, start, end, 60);
+        mvc.perform(post("/api/reservations").contentType("application/json").content(payload))
+                .andExpect(status().isUnauthorized());
+        reserve(guest, reservationPayload(hotelId, roomId, "PACKAGE", 1, start.plusSeconds(60), end, 60))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.startsAt").exists());
+        reserve(guest, reservationPayload(hotelId, roomId, "PACKAGE", 1, start, end, 59))
+                .andExpect(status().isConflict());
+
+        var successes = new ArrayList<MvcResult>();
+        var successfulPayload = new ArrayList<String>();
+        try (var pool = Executors.newFixedThreadPool(6)) {
+            var barrier = new CyclicBarrier(6);
+            var bodies = new ArrayList<String>();
+            var responses = new ArrayList<java.util.concurrent.Future<MvcResult>>();
+            for (int i = 0; i < 6; i++) {
+                var body = reservationPayload(hotelId, roomId, "PACKAGE", 1, start, end, 60);
+                bodies.add(body);
+                responses.add(pool.submit(() -> {
+                    barrier.await(10, TimeUnit.SECONDS);
+                    return reserve(guest, body).andReturn();
+                }));
+            }
+            int conflicts = 0;
+            for (int i = 0; i < responses.size(); i++) {
+                var result = responses.get(i).get(15, TimeUnit.SECONDS);
+                if (result.getResponse().getStatus() == 409) ++conflicts;
+                else {
+                    assertEquals(201, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+                    successes.add(result);
+                    successfulPayload.add(bodies.get(i));
+                }
+            }
+            assertEquals(1, conflicts);
+        }
+        assertEquals(5, successes.size());
+        String code = JsonPath.read(successes.getFirst().getResponse().getContentAsString(), "$.code");
+        reserve(guest, successfulPayload.getFirst()).andExpect(status().isCreated()).andExpect(jsonPath("$.code").value(code));
+
+        mvc.perform(get(availability).param("mode", "NIGHT").param("quantity", "1").param("date", day.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[0].endsAt").value(day.plusDays(1).atTime(11, 0).atZone(zone).toInstant().toString()))
+                .andExpect(jsonPath("$.slots[0].available").value(false));
+        reserve(guest, reservationPayload(hotelId, roomId, "HOUR", 1, end, end.plusSeconds(3600), 20))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/reservations").header("Authorization", "Bearer " + guest.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(6));
+        mvc.perform(get("/api/owner/hotel/reservations").header("Authorization", "Bearer " + owner.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(6))
+                .andExpect(jsonPath("$.items[0].guestEmail").value("guest@example.com"));
+        mvc.perform(get("/api/owner/hotel/reservations").header("Authorization", "Bearer " + other.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/owner/hotel/reservations").header("Authorization", "Bearer " + guest.token()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/reservations/" + code).header("Authorization", "Bearer " + other.token()))
+                .andExpect(status().isNotFound());
+
+        jdbc.update("update hotelya_test.room_type set name = 'Otro nombre' where id = ?", roomId);
+        jdbc.update("update hotelya_test.rate set amount = 75 where room_type_id = ? and mode = 'PACKAGE'", roomId);
+        mvc.perform(get("/api/reservations/" + code).header("Authorization", "Bearer " + guest.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.roomName").value("Matrimonial"))
+                .andExpect(jsonPath("$.total").value(60)).andExpect(jsonPath("$.status").value("CONFIRMED"));
+    }
+
+    private ResultActions reserve(Session session, String body) throws Exception {
+        return mvc.perform(post("/api/reservations").header("Authorization", "Bearer " + session.token())
+                .contentType("application/json").content(body));
+    }
+
+    private static String reservationPayload(Long hotelId, Long roomId, String mode, int duration,
+                                             Instant start, Instant end, int total) {
+        return """
+                {"hotelId":%d,"roomTypeId":%d,"mode":"%s","quantity":%d,"startsAt":"%s","endsAt":"%s",
+                "total":%d,"currency":"PEN","requestId":"%s"}
+                """.formatted(hotelId, roomId, mode, duration, start, end, total, UUID.randomUUID());
     }
 
     @Test

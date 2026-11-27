@@ -55,6 +55,7 @@ public class CatalogService {
         return new HotelDetail(h.getId(), h.getCode(), h.getName(), h.getDescription(), h.getAddress(), h.getLocation(),
                 h.getPhone(), h.getLogoPath(), h.getFacadePath(), h.getVideoPath(), h.getLatitude(),
                 h.getLongitude(), h.getOpeningHours(), h.getCheckInOutConditions(),
-                h.getHasParking(), h.getMapUrl(), h.getOpeningTime(), h.getClosingTime(), types, cards.findByHotelIdOrderByDisplayOrderAscIdAsc(id).stream().map(c -> new StayCardInfo(c.getTitle(), c.getDescription())).toList());
+                h.getHasParking(), h.getMapUrl(), h.getOpeningTime(), h.getClosingTime(), types, cards.findByHotelIdOrderByDisplayOrderAscIdAsc(id).stream().map(c -> new StayCardInfo(c.getTitle(), c.getDescription())).toList(),
+                h.getNightCheckIn(), h.getNightCheckOut(), h.isPublished() && h.getOwnerId() != null);
     }
 }

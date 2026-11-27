@@ -47,6 +47,24 @@ public class Hotel {
     @Column(name = "closing_time")
     private LocalTime closingTime;
 
+    @Column(name = "night_check_in")
+    private LocalTime nightCheckIn;
+    @Column(name = "night_check_out")
+    private LocalTime nightCheckOut;
+
+    public LocalTime getNightCheckIn() {
+        return nightCheckIn;
+    }
+
+    public LocalTime getNightCheckOut() {
+        return nightCheckOut;
+    }
+
+    public void updateNightHours(LocalTime checkIn, LocalTime checkOut) {
+        nightCheckIn = checkIn;
+        nightCheckOut = checkOut;
+    }
+
     public String getMapUrl() {
         return mapUrl;
     }

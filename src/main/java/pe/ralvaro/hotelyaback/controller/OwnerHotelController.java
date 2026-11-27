@@ -36,6 +36,11 @@ public class OwnerHotelController {
         return service.read(owner(jwt));
     }
 
+    @GetMapping("/exists")
+    public java.util.Map<String, Boolean> exists(@AuthenticationPrincipal Jwt jwt) {
+        return java.util.Map.of("hasHotel", service.hasHotel(owner(jwt)));
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public OwnerHotelResponse create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody HotelWrite request) {

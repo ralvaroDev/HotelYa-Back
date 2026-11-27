@@ -18,7 +18,8 @@ public final class CatalogDtos {
                               String phone, String logoPath, String facadePath, String videoPath, BigDecimal latitude,
                               BigDecimal longitude, String openingHours, String checkInOutConditions,
                               Boolean hasParking, String mapUrl, LocalTime openingTime, LocalTime closingTime,
-                              List<RoomTypeDetail> roomTypes, List<StayCardInfo> stayCards) {
+                              List<RoomTypeDetail> roomTypes, List<StayCardInfo> stayCards,
+                              LocalTime nightCheckIn, LocalTime nightCheckOut, boolean acceptsReservations) {
     }
 
     public record RoomTypeDetail(Long id, String code, String name, String description,

@@ -2,6 +2,9 @@ package pe.ralvaro.hotelyaback.service;
 
 import java.math.BigDecimal;
 import java.net.URI;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 import org.springframework.stereotype.Service;
@@ -21,6 +24,7 @@ import pe.ralvaro.hotelyaback.model.StayCard;
 import pe.ralvaro.hotelyaback.repository.HotelRepository;
 import pe.ralvaro.hotelyaback.repository.MediaFileRepository;
 import pe.ralvaro.hotelyaback.repository.RateRepository;
+import pe.ralvaro.hotelyaback.repository.ReservationRepository;
 import pe.ralvaro.hotelyaback.repository.RoomDetailRepository;
 import pe.ralvaro.hotelyaback.repository.RoomPhotoRepository;
 import pe.ralvaro.hotelyaback.repository.RoomTypeRepository;
@@ -39,10 +43,11 @@ public class OwnerHotelService {
     private final RoomDetailRepository roomDetails;
     private final RateRepository roomRates;
     private final MediaFileRepository mediaFiles;
+    private final ReservationRepository reservations;
 
     public OwnerHotelService(HotelRepository hotels, RoomTypeRepository rooms, CatalogService catalog,
                              StayCardRepository stayCards, RoomPhotoRepository roomPhotos, RoomDetailRepository roomDetails,
-                             RateRepository roomRates, MediaFileRepository mediaFiles) {
+                             RateRepository roomRates, MediaFileRepository mediaFiles, ReservationRepository reservations) {
         this.hotels = hotels;
         this.rooms = rooms;
         this.catalog = catalog;
@@ -51,6 +56,12 @@ public class OwnerHotelService {
         this.roomDetails = roomDetails;
         this.roomRates = roomRates;
         this.mediaFiles = mediaFiles;
+        this.reservations = reservations;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean hasHotel(Long owner) {
+        return hotels.existsByOwnerId(owner);
     }
 
     public Hotel owned(Long owner, boolean lock) {
@@ -98,6 +109,17 @@ public class OwnerHotelService {
         h.update(name, description, address, location, phone, r.logoPath(), r.facadePath(), r.videoPath(), r.latitude(), r.longitude(),
                 text(r.openingHours(), "openingHours", 5000, false), text(r.checkInOutConditions(), "checkInOutConditions", 5000, false), r.hasParking());
         h.updateLocationAndHours(mapUrl, r.openingTime(), r.closingTime());
+        if ((r.nightCheckIn() == null) != (r.nightCheckOut() == null))
+            throw ApiFailure.field(r.nightCheckIn() == null ? "nightCheckIn" : "nightCheckOut",
+                    "Completa ambas horas para la tarifa por noche.");
+        validateNightHour(r.nightCheckIn(), "nightCheckIn");
+        validateNightHour(r.nightCheckOut(), "nightCheckOut");
+        h.updateNightHours(r.nightCheckIn(), r.nightCheckOut());
+    }
+
+    private static void validateNightHour(LocalTime time, String field) {
+        if (time != null && !time.equals(time.truncatedTo(ChronoUnit.HOURS)))
+            throw ApiFailure.field(field, "Selecciona una hora en punto.");
     }
 
     public OwnerHotelResponse publication(Long owner, boolean publish) {
@@ -121,6 +143,12 @@ public class OwnerHotelService {
             throw ApiFailure.field("displayOrder", "El orden debe ser un entero no negativo.");
         if (r.totalUnits() == null || r.availableUnits() == null || r.totalUnits() < 0 || r.availableUnits() < 0 || r.availableUnits() > r.totalUnits())
             throw ApiFailure.field("availableUnits", "Completa cantidades enteras: disponibles entre cero y la cantidad total.");
+        if (id != null && type.getTotalUnits() != null && r.totalUnits() < type.getTotalUnits()) {
+            var now = Instant.now();
+            var future = reservations.findByRoomTypeIdAndEndsAtAfter(id, now);
+            if (ReservationService.peakOccupancy(future, now, Instant.MAX) > r.totalUnits())
+                throw ApiFailure.field("totalUnits", "Hay reservas vigentes que requieren más unidades.");
+        }
         var photos = list(r.photos(), "photos", 50);
         var details = list(r.details(), "details", 100);
         var rates = list(r.rates(), "rates", 3);
@@ -215,6 +243,8 @@ public class OwnerHotelService {
         var h = owned(owner, true);
         boolean protectPublication = h.isPublished() && publicationReady(h);
         var type = room(h, id);
+        if (reservations.existsByRoomTypeIdAndEndsAtAfter(id, Instant.now()))
+            throw new ApiFailure(409, "Este tipo de habitación tiene reservas vigentes.");
         type.getPhotos().forEach(roomPhotos::delete);
         type.getDetails().forEach(roomDetails::delete);
         type.getRates().forEach(roomRates::delete);

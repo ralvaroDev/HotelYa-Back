@@ -76,9 +76,10 @@ public class SecurityConfiguration {
         csrf.setCookiePath("/api/auth");
         csrf.setCookieCustomizer(cookie -> cookie.httpOnly(true).secure(secure).sameSite(secure ? "None" : "Lax"));
         var reviewWrite = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/hotels/{hotelId}/reviews");
+        var reservationWrite = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/reservations");
         return http.cors(c -> c.configurationSource(source)).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers("/api/owner/**").ignoringRequestMatchers(reviewWrite))
-                .authorizeHttpRequests(a -> a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll().requestMatchers("/api/owner/**", "/api/auth/me").authenticated()
+                .csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers("/api/owner/**").ignoringRequestMatchers(reviewWrite, reservationWrite))
+                .authorizeHttpRequests(a -> a.dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll().requestMatchers("/api/owner/**", "/api/auth/me", "/api/reservations", "/api/reservations/**").authenticated()
                         .requestMatchers(reviewWrite).authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/hotels/{hotelId}/reviews/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/hotels/**", "/api/media/**", "/api/auth/csrf").permitAll()
